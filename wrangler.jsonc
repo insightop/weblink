@@ -1,0 +1,23 @@
+{
+  // Cloudflare Pages 项目配置（本文件是 Pages 项目的 source of truth）。
+  // 说明：wrangler.toml 的 [pages] build_output_dir 是旧格式，Cloudflare 会跳过不读；
+  // 现代格式要求顶层 pages_build_output_dir，且新特性仅 JSON 支持，故改用 wrangler.jsonc。
+  // 文档：https://developers.cloudflare.com/pages/functions/wrangler-configuration/
+  "name": "weblink",
+  "compatibility_date": "2026-06-01",
+
+  // 静态产物目录（相对 Pages 构建根目录 = 仓库根）
+  "pages_build_output_dir": "apps/web/dist",
+
+  // Durable Object 绑定：RoomSignaling 定义在独立 Worker 中，此处仅引用其 script_name。
+  // 须先部署 webrtckit-room-worker，否则发布 Functions 时会报错。
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "ROOMS",
+        "class_name": "RoomSignaling",
+        "script_name": "webrtckit-room-worker"
+      }
+    ]
+  }
+}
