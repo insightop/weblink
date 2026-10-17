@@ -1,7 +1,6 @@
 import { ErrorCode, type DownloadError } from "../errors/ErrorCode";
 import { transitionStage } from "../stateMachine/downloadMachine";
 import type { DownloadStage, StageProgress } from "../types/download";
-import { i18n } from "../../i18n";
 import type { FlasherProtocol } from "../../protocols/types";
 import type { Transport } from "../../transports/types";
 
@@ -42,15 +41,10 @@ export class DownloadSession {
 
       const deferOpen = this.deps.protocol.defersTransportOpen === true;
       if (deferOpen) {
-        const ready = this.deps.transport.isDeviceReady?.() ?? false;
-        if (!ready) {
-          const err: DownloadError = {
-            code: ErrorCode.ConnectionFailed,
-            userMessage: String(i18n.global.t("flasherPage.selectConnectionFirst")),
-            debugMessage: "Serial port is not selected",
-          };
-          throw err;
-        }
+        // 协议自行 open（esptool-js 的 `Transport.connect()` 内部调用 `SerialPort.open()`，
+        // 端口已打开时会抛 InvalidStateError）。会话层此前已通过 `DeviceSession.acquire()`
+        // 打开过端口，故此处交还句柄，让协议从关闭状态接管。
+        await this.deps.transport.close();
       } else {
         await this.deps.transport.open();
       }
