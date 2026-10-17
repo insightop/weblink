@@ -1,7 +1,12 @@
-* { box-sizing: border-box; }
-html, body { height: 100%; }
-body {
-  margin: 0;
+/*
+ * serialkit 的基础样式。
+ *
+ * ⚠️ 本文件会随 App.vue 一起进入宿主（apps/web）的模块图，所以全部规则都必须
+ * 限定在 `.serial-kit` 作用域内 —— 绝不能直接写 html/body/#app，否则会污染
+ * 整个 weblink 站点（宿主有自己的浅色主题 @weblink/tokens）。
+ */
+.serial-kit {
+  min-height: 100vh;
   font-family: var(--font-sans);
   background: radial-gradient(1200px 800px at 20% 0%, rgba(110,168,254,0.18), transparent 55%),
     radial-gradient(900px 650px at 85% 20%, rgba(255,107,107,0.12), transparent 55%),
@@ -9,13 +14,25 @@ body {
   color: var(--color-text);
 }
 
-a { color: inherit; }
-code, pre { font-family: var(--font-mono); }
-
-select, input, textarea, button {
-  font: inherit;
+.serial-kit,
+.serial-kit *,
+.serial-kit *::before,
+.serial-kit *::after {
+  box-sizing: border-box;
 }
 
-#app {
-  min-height: 100vh;
+.serial-kit a {
+  color: inherit;
+}
+
+.serial-kit code,
+.serial-kit pre {
+  font-family: var(--font-mono);
+}
+
+.serial-kit select,
+.serial-kit input,
+.serial-kit textarea,
+.serial-kit button {
+  font: inherit;
 }
