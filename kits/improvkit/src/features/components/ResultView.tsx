@@ -7,10 +7,10 @@ export interface ResultViewProps {
   deviceInfo?: DeviceInfo
   /** 设备返回的跳转 URL：为空则渲染「访问设备」外链（spec 成功页跳转入口） */
   lastUrl?: string
-  /** 更换 Wi-Fi：回调 hook 的 changeWifi（spec「已配网设备的换网」） */
-  onChangeWifi: () => void
-  /** 打开「日志与控制台」：回调 hook 的 enterConsole（D16 控制台入口） */
-  onOpenConsole: () => void
+  /** 更换 Wi-Fi：回调 hook 的 changeWifi（spec「已配网设备的换网」）；缺席时不渲染按钮 */
+  onChangeWifi?: () => void
+  /** 打开「日志与控制台」：回调 hook 的 enterConsole（D16 控制台入口）；缺席时不渲染按钮 */
+  onOpenConsole?: () => void
 }
 
 /**
@@ -54,16 +54,24 @@ export function ResultView({ deviceInfo, lastUrl, onChangeWifi, onOpenConsole }:
             {lastUrl}
           </span>
         )}
-        <button type="button" className="improv-button improv-button--ghost" onClick={onChangeWifi}>
-          {t('change_wifi')}
-        </button>
-        <button
-          type="button"
-          className="improv-button improv-button--ghost"
-          onClick={onOpenConsole}
-        >
-          {t('console_open')}
-        </button>
+        {onChangeWifi && (
+          <button
+            type="button"
+            className="improv-button improv-button--ghost"
+            onClick={onChangeWifi}
+          >
+            {t('change_wifi')}
+          </button>
+        )}
+        {onOpenConsole && (
+          <button
+            type="button"
+            className="improv-button improv-button--ghost"
+            onClick={onOpenConsole}
+          >
+            {t('console_open')}
+          </button>
+        )}
       </div>
     </div>
   )

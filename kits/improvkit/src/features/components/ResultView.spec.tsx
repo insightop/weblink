@@ -18,9 +18,11 @@ function renderResult(props: {
   lastUrl?: string
   onChangeWifi?: () => void
   onOpenConsole?: () => void
+  omitOnChangeWifi?: boolean
+  omitOnOpenConsole?: boolean
 }) {
-  const onChangeWifi = props.onChangeWifi ?? vi.fn()
-  const onOpenConsole = props.onOpenConsole ?? vi.fn()
+  const onChangeWifi = props.omitOnChangeWifi ? undefined : (props.onChangeWifi ?? vi.fn())
+  const onOpenConsole = props.omitOnOpenConsole ? undefined : (props.onOpenConsole ?? vi.fn())
   const utils = render(
     <I18nProvider locale="en-US">
       <ResultView
@@ -86,5 +88,18 @@ describe('ResultView', () => {
     expect(entry).toBeTruthy()
     fireEvent.click(entry)
     expect(onOpenConsole).toHaveBeenCalledTimes(1)
+  })
+
+  it('未提供 onChangeWifi / onOpenConsole：不渲染对应按钮', () => {
+    renderResult({ deviceInfo: DEVICE, omitOnChangeWifi: true, omitOnOpenConsole: true })
+    expect(screen.getByText('Provisioning Successful')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Change Wi-Fi' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Logs & Console' })).toBeNull()
+  })
+
+  it('仅提供 onChangeWifi：仅渲染更换 Wi-Fi 按钮，不渲染控制台入口', () => {
+    renderResult({ deviceInfo: DEVICE, onChangeWifi: vi.fn(), omitOnOpenConsole: true })
+    expect(screen.getByRole('button', { name: 'Change Wi-Fi' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Logs & Console' })).toBeNull()
   })
 })

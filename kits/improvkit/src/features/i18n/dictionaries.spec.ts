@@ -15,6 +15,14 @@ const requiredKeys: ReadonlyArray<string> = [
   // 流程文案
   'connect_button',
   'connecting',
+  // 连接方式选择
+  'transport_label',
+  'transport_serial',
+  'transport_bluetooth',
+  // 设备授权
+  'auth_title',
+  'auth_description',
+  'identify_button',
   'device_info.name',
   'device_info.firmware',
   'device_info.version',
@@ -53,6 +61,7 @@ const requiredKeys: ReadonlyArray<string> = [
   'error.NOT_IMPROV_DEVICE',
   'error.DEVICE_WIFI_DISABLED',
   'error.UNABLE_TO_CONNECT',
+  'error.NOT_AUTHORIZED',
   'error.UNKNOWN_COMMAND',
   'error.TIMEOUT',
   'error.BAD_HOSTNAME',

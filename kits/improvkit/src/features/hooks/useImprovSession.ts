@@ -1,18 +1,45 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DomainProvisioningError, type DomainErrorCategory } from '../../domain/errors'
-import type { ConsolePort, DeviceInfo, ImprovState, Ssid } from '../../domain/types'
+import type {
+  ConsolePort,
+  DeviceInfo,
+  ImprovState,
+  Ssid,
+  TransportCapabilities,
+  TransportKind,
+} from '../../domain/types'
 import type { IImprovTransport } from '../../domain/transport'
-import { SerialTransport } from '../../infrastructure/serial/serialTransport'
 
 export interface UseImprovSessionOptions {
-  /** 传输工厂：默认 Web Serial；测试注入 fake 编排行为 */
-  createTransport?: () => IImprovTransport
+  /** 传输类型元数据：默认 'serial'，由组合根按需传入（hook 本身不创建具体传输） */
+  transportKind?: TransportKind
+  /** 传输工厂（必填）：由组合根注入具体传输实现（组合根负责按 kind 选择 Serial/BLE） */
+  createTransport: () => IImprovTransport
+}
+
+const NO_CAPABILITIES: TransportCapabilities = {
+  identify: false,
+  console: false,
+  changeWifi: false,
+  resetDevice: false,
 }
 
 export interface UseImprovSessionResult {
+  /** 当前会话使用的传输类型 */
+  transportKind: TransportKind
+  /** 传输能力标志（connect 后可能更新，如 BLE Identify capability） */
+  capabilities: TransportCapabilities
+  /** 是否已建立过会话（connect 成功置位；reset 清除） */
+  hasSession: boolean
+  /**
+   * 是否进入过配网表单语境：首次到达 READY 置 true（connect resolve / 状态事件），
+   * PROVISIONING/PROVISIONED/ERROR 期间保持；AUTHORIZATION_REQUIRED 与 reset 保持 false。
+   * UI 据此在无 deviceInfo 时保留表单（授权态断连不得误入表单）。
+   */
+  hasFormContext: boolean
   /** 会话状态：由传输状态机驱动（changeWifi 是唯一的本地编排迁移） */
   state: ImprovState
-  /** 设备信息：connect 成功时写入 */
+  /** 设备信息：connect 成功时写入（BLE 不支持设备信息时字段为空） */
   deviceInfo?: DeviceInfo
   /** 网络列表：undefined=尚未就绪（宽限期等待中）；null=设备不支持扫描；数组=列表 */
   networks?: Ssid[] | null
@@ -31,14 +58,16 @@ export interface UseImprovSessionResult {
   connect: () => void
   refreshScan: () => void
   submitCredentials: (ssid: string, password: string) => void
+  /** 让设备可识别（BLE Identify，仅 capabilities.identify 为 true 时生效） */
+  identify: () => void
   changeWifi: () => void
-  /** 进入控制台模式（可选：页面未接线控制台时无需提供；hook 恒返回） */
+  /** 进入控制台模式（可选：capabilities.console=false 如 BLE 时 hook 不返回） */
   enterConsole?: () => void
-  /** 退出控制台模式（可选，同上） */
+  /** 退出控制台模式（可选：capabilities.console=false 时 hook 不返回） */
   exitConsole?: () => void
-  /** 复位设备并回到配网视图（可选，同上） */
+  /** 复位设备并回到配网视图（可选：capabilities.console=false 时 hook 不返回） */
   resetConsole?: () => void
-  /** 真实硬件复位设备（可选：transport 未实现时不存在；复位后设备重启、会话失效） */
+  /** 真实硬件复位设备（可选：capabilities.resetDevice=false 时不返回；复位后设备重启、会话失效） */
   resetDevice?: () => Promise<void>
   /** 复位后提示用户重新连接（真实硬件复位成功置位；重新 connect 时清除） */
   resetNotice: boolean
@@ -67,8 +96,9 @@ export const SCAN_GRACE_PERIOD = 12000
  * 新增一次性 scan 的并发路径（transport.ts 契约：subscribeSSIDs 与 scan 不应同时
  * 占用同一会话 RPC）。
  *
- * 传输生命周期：mount 时创建并订阅；reset / 卸载时退订 + close（close 幂等，
- * StrictMode 双挂载安全）；reset 之后再次动作会惰性重建全新传输。
+ * 传输生命周期：由组合根注入 createTransport，mount 时创建并订阅；reset / 卸载时
+ * 退订 + close（close 幂等，StrictMode 双挂载安全）；reset 之后再次动作会惰性重建
+ * 全新传输。hook 不依赖任何具体传输实现，能力门控统一读取 transport.capabilities。
  *
  * 控制台模式（D16）：enterConsole 关闭 Improv 会话、取回裸端口供日志读取，页面以
  * consolePort 存在与否渲染 ConsoleView 而非配网表单；进入是"临时查看日志"，保留
@@ -76,12 +106,11 @@ export const SCAN_GRACE_PERIOD = 12000
  * 配网操作（connect/refreshScan/submitCredentials）被 hook 侧拒绝（transport 契约：
  * 恢复前不得调用）；reset / 卸载时若在控制台，先 exitConsole 再 close，保证会话一致。
  */
-export function useImprovSession(options: UseImprovSessionOptions = {}): UseImprovSessionResult {
+export function useImprovSession(options: UseImprovSessionOptions): UseImprovSessionResult {
+  const transportKind: TransportKind = options.transportKind ?? 'serial'
   // 传输工厂在首次渲染固定（useState 惰性初始化）：会话生命周期内不随父组件每次传入的
   // 新函数变化——换工厂等同换会话，应走 reset + 重新挂载
-  const [createTransport] = useState<() => IImprovTransport>(
-    () => options.createTransport ?? (() => new SerialTransport()),
-  )
+  const [createTransport] = useState<() => IImprovTransport>(() => options.createTransport)
 
   /** 当前传输与一次性退订函数：reset / 卸载后置空 */
   const transportRef = useRef<IImprovTransport | null>(null)
@@ -95,6 +124,9 @@ export function useImprovSession(options: UseImprovSessionOptions = {}): UseImpr
   const busyRef = useRef(false)
 
   const [state, setState] = useState<ImprovState>('IDLE')
+  const [hasSession, setHasSession] = useState(false)
+  const [hasFormContext, setHasFormContext] = useState(false)
+  const [capabilities, setCapabilities] = useState<TransportCapabilities>(NO_CAPABILITIES)
   const [deviceInfo, setDeviceInfo] = useState<DeviceInfo>()
   const [networks, setNetworks] = useState<Ssid[] | null>()
   const [scanGraceExpired, setScanGraceExpired] = useState(false)
@@ -140,6 +172,10 @@ export function useImprovSession(options: UseImprovSessionOptions = {}): UseImpr
 
   const handleStateChange = useCallback((next: ImprovState): void => {
     setState(next)
+    // 首次进入 READY 即建立表单语境；保持至 reset（配网失败重试仍留在表单）
+    if (next === 'READY') setHasFormContext(true)
+    // 授权等待期间不属于表单语境
+    if (next === 'AUTHORIZATION_REQUIRED') setHasFormContext(false)
   }, [])
 
   const handleError = useCallback((category: DomainErrorCategory): void => {
@@ -162,6 +198,8 @@ export function useImprovSession(options: UseImprovSessionOptions = {}): UseImpr
       unsubscribeError()
     }
     setState(transport.state)
+    if (transport.state === 'READY') setHasFormContext(true)
+    setCapabilities(transport.capabilities)
     return transport
   }, [createTransport, handleStateChange, handleError])
 
@@ -194,7 +232,7 @@ export function useImprovSession(options: UseImprovSessionOptions = {}): UseImpr
       // exitConsole 先于 close 调用，满足"先退出再关闭"的语义；close 幂等，
       // 失败不影响会话释放
       if (consolePortRef.current) {
-        void transport.exitConsole().catch(() => {})
+        void transport.exitConsole?.().catch(() => {})
       }
       void transport.close().catch(() => {})
     }
@@ -279,6 +317,10 @@ export function useImprovSession(options: UseImprovSessionOptions = {}): UseImpr
         // 等待期间会话被 reset / 卸载：代际不匹配，丢弃迟到结果
         if (generationRef.current !== gen) return
         setDeviceInfo(info)
+        setHasSession(true)
+        // connect resolve 时传输可能已处于 READY（未触发状态事件），同样建立表单语境
+        if (transport.state === 'READY') setHasFormContext(true)
+        setCapabilities(transport.capabilities)
         // connect 成功进入 READY 时自动订阅持续扫描由 state effect 驱动；若设备
         // 已配网（PROVISIONED）则不进入 READY effect，不会开启扫描（已配网设备
         // 无需扫描，且扫描会干扰其状态）
@@ -318,8 +360,9 @@ export function useImprovSession(options: UseImprovSessionOptions = {}): UseImpr
             scanControllerRef.current = null
             await old.cancel().catch(() => {})
           }
-          if (generationRef.current === gen) {
-            startSsidScan(transportRef.current!, gen)
+          // await 取消旧订阅期间传输可能已断连/超时并置 ERROR：仅在仍 READY 时重订阅
+          if (generationRef.current === gen && transportRef.current?.state === 'READY') {
+            startSsidScan(transportRef.current, gen)
           }
         } catch (cause) {
           // 与 connect/submitCredentials 对齐：重订阅期间 await 取消时若会话被
@@ -369,14 +412,42 @@ export function useImprovSession(options: UseImprovSessionOptions = {}): UseImpr
     [ensureTransport, recordError],
   )
 
+  const identify = useCallback((): void => {
+    if (busyRef.current) return
+    if (consolePortRef.current) return
+    // 仅在授权等待 / READY 状态生效；不 ensureTransport，避免 reset 后旧回调创建无用会话
+    if (state !== 'AUTHORIZATION_REQUIRED' && state !== 'READY') return
+    const transport = transportRef.current
+    if (!transport) return
+    if (!transport.identify || !transport.capabilities.identify) return
+    busyRef.current = true
+    setErrorCategory(undefined)
+    setBusy(true)
+    const gen = generationRef.current
+    void (async () => {
+      try {
+        await transport.identify!()
+        if (generationRef.current !== gen) return
+        setCapabilities(transport.capabilities)
+      } catch (cause) {
+        if (generationRef.current === gen) recordError(cause)
+      } finally {
+        if (generationRef.current === gen) {
+          busyRef.current = false
+          setBusy(false)
+        }
+      }
+    })()
+  }, [state, recordError])
+
   const changeWifi = useCallback((): void => {
     // 仅 PROVISIONED → READY 这一迁移由本 hook 编排（传输没有对应方法）；
-    // 其余状态不臆造迁移，保持与传输状态机一致。state→READY 的 effect 会自动
-    // 重新订阅持续扫描
-    if (state !== 'PROVISIONED') return
+    // 其余状态或传输不支持会话内换网（BLE 成功后设备停止服务并断开）时不臆造迁移。
+    // state→READY 的 effect 会自动重新订阅持续扫描
+    if (state !== 'PROVISIONED' || !capabilities.changeWifi) return
     setLastUrl(undefined)
     setState('READY')
-  }, [state])
+  }, [state, capabilities.changeWifi])
 
   // 进入控制台模式：关闭 Improv 会话、取回裸端口供日志读取（transport 契约）。
   // 进入是"临时查看日志"——保留 deviceInfo/networks 等配网语境，退出后能恢复
@@ -387,13 +458,14 @@ export function useImprovSession(options: UseImprovSessionOptions = {}): UseImpr
     // 已在控制台：幂等拒绝（transport 契约 enterConsole 幂等，但 hook 侧无需重复进入）
     if (consolePortRef.current) return
     const transport = ensureTransport()
+    if (!transport.enterConsole) return
     busyRef.current = true
     setErrorCategory(undefined)
     setBusy(true)
     const gen = generationRef.current
     void (async () => {
       try {
-        const port = await transport.enterConsole()
+        const port = await transport.enterConsole!()
         if (generationRef.current !== gen) return
         consolePortRef.current = port
         setConsolePort(port)
@@ -416,14 +488,14 @@ export function useImprovSession(options: UseImprovSessionOptions = {}): UseImpr
     // 不在控制台：幂等拒绝（transport 契约 exitConsole 幂等，但 hook 侧无需重复退出）
     if (!consolePortRef.current) return
     const transport = transportRef.current
-    if (!transport) return
+    if (!transport?.exitConsole) return
     busyRef.current = true
     setErrorCategory(undefined)
     setBusy(true)
     const gen = generationRef.current
     void (async () => {
       try {
-        await transport.exitConsole()
+        await transport.exitConsole!()
         if (generationRef.current !== gen) return
         consolePortRef.current = undefined
         setConsolePort(undefined)
@@ -447,12 +519,12 @@ export function useImprovSession(options: UseImprovSessionOptions = {}): UseImpr
     exitConsole()
   }, [exitConsole])
 
-  // 真实硬件复位设备：透传 transport.resetDevice（若存在）。复位会重启设备、
+  // 真实硬件复位设备：透传 transport.resetDevice。复位会重启设备、
   // 使 Improv 会话失效，成功后清空控制台端口回到配网入口视图（transport 已清理
   // 会话状态并置 IDLE）。与 enterConsole 同构：busyRef 重入守卫 + 代际比对丢弃
-  // reset 后的迟到结果；transport 未实现 resetDevice 时本方法不存在（页面回退
-  // resetConsole）。返回的 promise 在复位完成/失败时 settle，供 UI 层 await 真实
-  // 复位（I1：busy 态与错误路径真实，而非 fire-and-forget）
+  // reset 后的迟到结果；暴露与否由 capabilities.resetDevice 单一门控（页面在
+  // 不复位时回退 resetConsole）。返回的 promise 在复位完成/失败时 settle，供 UI 层
+  // await 真实复位（I1：busy 态与错误路径真实，而非 fire-and-forget）
   const resetDevice = useCallback((): Promise<void> => {
     // 重入守卫 / transport 未实现复位：返回已 resolve 的 no-op promise，保持
     // 返回类型恒为 Promise<void>（调用方 handleReset 直接 return 即可，无需判空）
@@ -497,6 +569,9 @@ export function useImprovSession(options: UseImprovSessionOptions = {}): UseImpr
     // 此处清空引用与状态，避免 reset 后残留"在控制台"的陈旧标记
     consolePortRef.current = undefined
     setState('IDLE')
+    setHasSession(false)
+    setHasFormContext(false)
+    setCapabilities(NO_CAPABILITIES)
     setDeviceInfo(undefined)
     setNetworks(undefined)
     setScanGraceExpired(false)
@@ -510,6 +585,10 @@ export function useImprovSession(options: UseImprovSessionOptions = {}): UseImpr
 
   return useMemo(
     () => ({
+      transportKind,
+      capabilities,
+      hasSession,
+      hasFormContext,
       state,
       deviceInfo,
       networks,
@@ -523,14 +602,19 @@ export function useImprovSession(options: UseImprovSessionOptions = {}): UseImpr
       connect,
       refreshScan,
       submitCredentials,
+      identify,
       changeWifi,
-      enterConsole,
-      exitConsole,
-      resetConsole,
-      resetDevice,
+      enterConsole: capabilities.console ? enterConsole : undefined,
+      exitConsole: capabilities.console ? exitConsole : undefined,
+      resetConsole: capabilities.console ? resetConsole : undefined,
+      resetDevice: capabilities.resetDevice ? resetDevice : undefined,
       reset,
     }),
     [
+      transportKind,
+      capabilities,
+      hasSession,
+      hasFormContext,
       state,
       deviceInfo,
       networks,
@@ -543,6 +627,7 @@ export function useImprovSession(options: UseImprovSessionOptions = {}): UseImpr
       connect,
       refreshScan,
       submitCredentials,
+      identify,
       changeWifi,
       enterConsole,
       exitConsole,

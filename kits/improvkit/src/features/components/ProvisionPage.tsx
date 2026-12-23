@@ -1,6 +1,10 @@
-import { isSecureContext, isWebSerialSupported } from '../capabilities'
+import { useState } from 'react'
+import type { TransportKind } from '../../domain/types'
+import { createTransport } from '../../infrastructure/createTransport'
+import { isSecureContext, isWebBluetoothSupported, isWebSerialSupported } from '../capabilities'
 import { useImprovSession, type UseImprovSessionResult } from '../hooks/useImprovSession'
 import { I18nProvider, resolveLocale, useKitI18n, type Locale } from '../i18n/react'
+import { AuthorizationPanel } from './AuthorizationPanel'
 import { ConnectionPanel } from './ConnectionPanel'
 import { ConsoleView } from './ConsoleView'
 import { DeviceInfoCard } from './DeviceInfoCard'
@@ -29,8 +33,20 @@ export function ProvisionPage({ locale }: ProvisionPageProps) {
   )
 }
 
+/** 非空可用传输列表（Serial 优先，BLE 次之）；无可用传输时返回 null */
+type AvailableTransports = [TransportKind, ...TransportKind[]]
+
+function availableTransportKinds(): AvailableTransports | null {
+  const serial = isWebSerialSupported()
+  const bluetooth = isWebBluetoothSupported()
+  if (serial && bluetooth) return ['serial', 'ble']
+  if (serial) return ['serial']
+  if (bluetooth) return ['ble']
+  return null
+}
+
 /**
- * 能力检测门（spec「浏览器能力检测」）：非安全上下文 / 不支持 Web Serial
+ * 能力检测门（spec「浏览器能力检测」）：非安全上下文 / 两种传输都不支持
  * 时渲染引导提示页，MUST NOT 渲染任何配网入口——门通过前不挂载会话，
  * 避免在不可用环境里无谓创建传输。
  */
@@ -47,7 +63,8 @@ function ProvisionGate() {
     )
   }
 
-  if (!isWebSerialSupported()) {
+  const availableTransports = availableTransportKinds()
+  if (availableTransports === null) {
     return (
       <div className="improv-page">
         <div className="improv-gate" role="alert">
@@ -57,20 +74,49 @@ function ProvisionGate() {
     )
   }
 
-  return <SessionHost />
+  return <TransportSessionHost availableTransports={availableTransports} />
+}
+
+/**
+ * 传输选择宿主：切换传输类型时以 key 重新挂载 SessionHost，
+ * 确保 useImprovSession 固定创建对应类型的全新传输并清理旧会话。
+ */
+function TransportSessionHost({
+  availableTransports,
+}: {
+  availableTransports: AvailableTransports
+}) {
+  const [transportKind, setTransportKind] = useState<TransportKind>(availableTransports[0])
+  return (
+    <SessionHost
+      key={transportKind}
+      transportKind={transportKind}
+      availableTransports={availableTransports}
+      onTransportChange={setTransportKind}
+    />
+  )
+}
+
+interface SessionHostProps {
+  transportKind: TransportKind
+  availableTransports: TransportKind[]
+  onTransportChange: (kind: TransportKind) => void
 }
 
 /** 会话宿主：能力门通过后挂载 hook，把结果交给纯渲染视图 */
-function SessionHost() {
-  const session = useImprovSession()
+function SessionHost({ transportKind, availableTransports, onTransportChange }: SessionHostProps) {
+  const session = useImprovSession({
+    transportKind,
+    createTransport: () => createTransport(transportKind),
+  })
   // 表单语境断连的恢复入口：reset 关闭当前（已断）会话并作废在途动作，
   // connect 惰性重建全新传输立即重连（在宿主组装，ProvisionView 保持纯渲染）
   const handleReconnect = (): void => {
     session.reset()
     session.connect()
   }
-  // 复位设备：优先走真实 esptool-js 硬件复位（transport.resetDevice，DTR/RTS
-  // 重启设备）；transport 未实现 resetDevice 时回退到 resetConsole（= exitConsole，
+  // 复位设备：优先走真实 esptool-js 硬件复位（capabilities.resetDevice=true 时由
+  // hook 暴露 resetDevice，DTR/RTS 重启设备）；否则回退到 resetConsole（= exitConsole，
   // 退出控制台回到配网视图）。真实复位会重启设备、使 Improv 会话失效，hook 侧
   // 已清理会话状态并置 resetNotice 提示用户重新连接。
   // 返回真实复位 promise（I1）：ConsoleView 的 handleReset 据此 await 真实复位，
@@ -84,13 +130,23 @@ function SessionHost() {
   }
   return (
     <div className="improv-page">
-      <ProvisionView {...session} onReconnect={handleReconnect} onReset={handleReset} />
+      <ProvisionView
+        {...session}
+        availableTransports={availableTransports}
+        onTransportChange={onTransportChange}
+        onReconnect={handleReconnect}
+        onReset={handleReset}
+      />
     </div>
   )
 }
 
 /** 表单/入口视图的会话属性：hook 结果 + 断连恢复回调（由 SessionHost 组装） */
 export interface ProvisionViewProps extends UseImprovSessionResult {
+  /** 可用的传输类型（必填；多个时入口面板渲染选择器） */
+  availableTransports: TransportKind[]
+  /** 切换传输类型（由传输选择宿主传入） */
+  onTransportChange: (kind: TransportKind) => void
   /** ERROR + DISCONNECTED（表单语境物理断连）时渲染的恢复入口：重置后立即重连 */
   onReconnect: () => void
   /** 控制台复位设备回调（由 SessionHost 组装；ConsoleView 的 onReset 接线） */
@@ -100,14 +156,16 @@ export interface ProvisionViewProps extends UseImprovSessionResult {
 /**
  * ProvisionView — 状态→视图的纯映射（单一数据源为 hook 结果）。
  *
- * 表单语境判定：READY 恒为表单；ERROR 时若 deviceInfo 仍保留（配网/扫描
- * 失败后 hook 保留表单语境，spec「密码错误导致失败后重试」）同样呈现
- * 「设备信息 + 错误条 + 表单」，而不是回退连接面板。
+ * 表单语境判定：READY 恒为表单；ERROR 时仅由 hasFormContext 单一数据源决定
+ * （曾到达过 READY，配网/扫描失败后 hook 保留表单语境），呈现「设备信息 +
+ * 错误条 + 表单」而非回退连接面板；授权态未进入过 READY 即断连时不误入表单。
  */
 export function ProvisionView(props: ProvisionViewProps) {
   const { t } = useKitI18n()
   const {
     state,
+    capabilities,
+    hasFormContext,
     deviceInfo,
     networks,
     scanGraceExpired,
@@ -117,6 +175,7 @@ export function ProvisionView(props: ProvisionViewProps) {
     connect,
     refreshScan,
     submitCredentials,
+    identify,
     changeWifi,
     reset,
     onReconnect,
@@ -125,6 +184,9 @@ export function ProvisionView(props: ProvisionViewProps) {
     enterConsole,
     exitConsole,
     resetNotice,
+    transportKind,
+    availableTransports,
+    onTransportChange,
   } = props
 
   // 控制台模式：consolePort 存在即渲染 ConsoleView 替代配网视图（hook 已保证
@@ -134,7 +196,8 @@ export function ProvisionView(props: ProvisionViewProps) {
     return <ConsoleView port={consolePort} onExit={() => exitConsole?.()} onReset={onReset} />
   }
 
-  const showForm = state === 'READY' || (state === 'ERROR' && !!deviceInfo)
+  // 表单语境判定：READY 恒为表单；ERROR 时仅由 hasFormContext 单一数据源决定
+  const showForm = state === 'READY' || (state === 'ERROR' && hasFormContext)
 
   if (showForm) {
     return (
@@ -162,13 +225,34 @@ export function ProvisionView(props: ProvisionViewProps) {
           onSubmit={submitCredentials}
           onRescan={refreshScan}
         />
-        <button
-          type="button"
-          className="improv-button improv-button--ghost improv-console-open"
-          onClick={() => enterConsole?.()}
-        >
-          {t('console_open')}
-        </button>
+        {enterConsole && (
+          <button
+            type="button"
+            className="improv-button improv-button--ghost improv-console-open"
+            onClick={() => enterConsole()}
+          >
+            {t('console_open')}
+          </button>
+        )}
+      </>
+    )
+  }
+
+  if (state === 'AUTHORIZATION_REQUIRED') {
+    return (
+      <>
+        {errorCategory && <ErrorBanner category={errorCategory} />}
+        {resetNotice && (
+          <div className="improv-reset-notice" role="status">
+            {t('console_reset_reconnect')}
+          </div>
+        )}
+        <AuthorizationPanel
+          busy={busy}
+          canIdentify={capabilities.identify}
+          onIdentify={identify}
+          onCancel={reset}
+        />
       </>
     )
   }
@@ -181,13 +265,12 @@ export function ProvisionView(props: ProvisionViewProps) {
         <ResultView
           deviceInfo={deviceInfo}
           lastUrl={lastUrl}
-          onChangeWifi={changeWifi}
-          onOpenConsole={() => enterConsole?.()}
+          onChangeWifi={capabilities.changeWifi ? changeWifi : undefined}
+          onOpenConsole={enterConsole}
         />
       )
     default:
-      // IDLE / CONNECTING / ERROR（连接期失败无表单语境）；AUTHORIZATION_REQUIRED
-      // 为 BLE 预留态，串口流程不可达，统一回落入口视图
+      // IDLE / CONNECTING / ERROR（连接期失败无表单语境）
       return (
         <>
           {resetNotice && (
@@ -201,6 +284,9 @@ export function ProvisionView(props: ProvisionViewProps) {
             busy={busy}
             onConnect={connect}
             onCancel={reset}
+            availableTransports={availableTransports}
+            transportKind={transportKind}
+            onTransportChange={onTransportChange}
           />
         </>
       )
