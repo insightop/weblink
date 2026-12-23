@@ -7,7 +7,7 @@
     "./vue": "./src/vue-entry.ts"
   },
   "type": "module",
-  "description": "Improv Wi-Fi Serial 配网工具包 — 基于 improv-wifi-serial-sdk 的浏览器端设备配网",
+  "description": "Improv Wi-Fi 配网工具包 — 支持 Web Serial 与 Web Bluetooth (BLE) 的浏览器端设备配网",
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.react.json",
     "typecheck:vue": "vue-tsc --noEmit -p tsconfig.json",
@@ -17,6 +17,7 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
+    "@improv-wifi/ble-sdk": "^2.0.0",
     "@weblink/tokens": "workspace:*",
     "esptool-js": "^0.6.0",
     "improv-wifi-serial-sdk": "^2.8.1",
@@ -31,6 +32,7 @@
     "@types/react": "^19.1.8",
     "@types/react-dom": "^19.1.6",
     "@types/w3c-web-serial": "^1.0.8",
+    "@types/web-bluetooth": "^0.0.21",
     "@vitejs/plugin-react-swc": "^4.3.1",
     "@vitejs/plugin-vue": "^6.0.5",
     "@vue/test-utils": "^2.4.6",

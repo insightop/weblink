@@ -14,6 +14,7 @@ const errorCodeCases: ReadonlyArray<[code: number, expected: DomainErrorCategory
   [0x01, 'INVALID_PACKET'],
   [0x02, 'UNKNOWN_COMMAND'],
   [0x03, 'UNABLE_TO_CONNECT'],
+  [0x04, 'NOT_AUTHORIZED'],
   [0x05, 'BAD_HOSTNAME'],
   [0xfe, 'TIMEOUT'],
   [0xff, 'UNKNOWN_ERROR'],
@@ -32,6 +33,7 @@ describe('mapSdkErrorMessage', () => {
   // 上游 ImprovSerial._setError 以 ERROR_MSGS[code] 的【字符串】reject（dist/serial.js
   // 已核实）；未收录码以 "UNKNOWN_ERROR (N)" 兜底。消息 → 类别 与 码 → 类别 必须
   // 同源（INVALID_RPC_PACKET 是唯一名称不同于类别的项）。
+  // 注：NOT_AUTHORIZED(0x04) 仅 BLE 以数值错误码外泄，不进入串口消息表。
   const messageCases: ReadonlyArray<[message: string, expected: DomainErrorCategory]> = [
     ['INVALID_RPC_PACKET', 'INVALID_PACKET'],
     ['UNKNOWN_RPC_COMMAND', 'UNKNOWN_COMMAND'],
@@ -40,6 +42,7 @@ describe('mapSdkErrorMessage', () => {
     ['TIMEOUT', 'TIMEOUT'],
     ['UNKNOWN_ERROR', 'UNKNOWN_ERROR'],
     ['UNKNOWN_ERROR (254)', 'UNKNOWN_ERROR'], // 未收录码的兜底字符串形态
+    ['NOT_AUTHORIZED', 'UNKNOWN_ERROR'], // BLE 数值专用，无串口消息形态
     ['not-a-sdk-message', 'UNKNOWN_ERROR'], // 非 SDK 消息一律兜底
   ]
 

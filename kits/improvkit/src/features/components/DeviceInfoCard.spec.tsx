@@ -53,4 +53,34 @@ describe('DeviceInfoCard', () => {
     expect(screen.queryByText('Operating System')).toBeNull()
     expect(screen.queryByText('OS Version')).toBeNull()
   })
+
+  it('核心字段为空字符串：对应行不渲染，其余有值行保留', () => {
+    renderCard({
+      name: '',
+      firmware: '1.0.0',
+      version: '',
+      chipFamily: 'ESP32',
+      osName: null,
+      osVersion: null,
+    })
+    expect(screen.queryByText('Device Name')).toBeNull()
+    expect(screen.queryByText('Version')).toBeNull()
+    expect(screen.getByText('Firmware')).toBeTruthy()
+    expect(screen.getByText('1.0.0')).toBeTruthy()
+    expect(screen.getByText('Chip Family')).toBeTruthy()
+    expect(screen.getByText('ESP32')).toBeTruthy()
+  })
+
+  it('所有字段都为空：不渲染 dl 卡片（返回 null）', () => {
+    const { container } = renderCard({
+      name: '',
+      firmware: '',
+      version: '',
+      chipFamily: '',
+      osName: null,
+      osVersion: '',
+    })
+    expect(container.querySelector('dl')).toBeNull()
+    expect(container.textContent).toBe('')
+  })
 })

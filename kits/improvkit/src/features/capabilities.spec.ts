@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { isSecureContext, isWebSerialSupported } from './capabilities'
+import { isSecureContext, isWebBluetoothSupported, isWebSerialSupported } from './capabilities'
 
 /**
  * 浏览器能力检测：纯函数直读全局，测试用 vi.stubGlobal 模拟
@@ -23,6 +23,27 @@ describe('isWebSerialSupported', () => {
   it('无 navigator（SSR / 非浏览器）时安全返回 false', () => {
     vi.stubGlobal('navigator', undefined)
     expect(isWebSerialSupported()).toBe(false)
+  })
+})
+
+describe('isWebBluetoothSupported', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('navigator 带 bluetooth 属性时为 true', () => {
+    vi.stubGlobal('navigator', { bluetooth: {} })
+    expect(isWebBluetoothSupported()).toBe(true)
+  })
+
+  it('navigator 不带 bluetooth 属性时为 false', () => {
+    vi.stubGlobal('navigator', { serial: {} })
+    expect(isWebBluetoothSupported()).toBe(false)
+  })
+
+  it('无 navigator（SSR / 非浏览器）时安全返回 false', () => {
+    vi.stubGlobal('navigator', undefined)
+    expect(isWebBluetoothSupported()).toBe(false)
   })
 })
 

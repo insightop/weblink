@@ -9,6 +9,7 @@ import type {
   ImprovState,
   ProvisionResult,
   Ssid,
+  TransportCapabilities,
 } from '../../domain/types'
 import type { ErrorListener, IImprovTransport, StateListener } from '../../domain/transport'
 import { SCAN_GRACE_PERIOD, useImprovSession } from './useImprovSession'
@@ -55,9 +56,16 @@ function deferred<T>(): {
  */
 class FakeTransport implements IImprovTransport {
   state: ImprovState = 'IDLE'
+  capabilities: TransportCapabilities = {
+    identify: false,
+    console: true,
+    changeWifi: true,
+    resetDevice: true,
+  }
   readonly connect = vi.fn<() => Promise<DeviceInfo>>()
   readonly scan = vi.fn<() => Promise<Ssid[] | null>>()
   readonly provision = vi.fn<(ssid: string, password: string) => Promise<ProvisionResult>>()
+  readonly identify = vi.fn<() => Promise<void>>(async () => {})
   readonly enterConsole = vi.fn<() => Promise<ConsolePort>>()
   readonly exitConsole = vi.fn<() => Promise<void>>()
   readonly resetDevice = vi.fn<() => Promise<void>>()
@@ -361,11 +369,20 @@ describe('useImprovSession', () => {
 
     act(() => result.current.reset())
     expect(result.current.state).toBe('IDLE')
+    expect(result.current.hasSession).toBe(false)
+    expect(result.current.hasFormContext).toBe(false)
     expect(result.current.deviceInfo).toBeUndefined()
     expect(result.current.networks).toBeUndefined()
     expect(result.current.scanGraceExpired).toBe(false)
     expect(result.current.errorCategory).toBeUndefined()
     expect(result.current.lastUrl).toBeUndefined()
+    expect(result.current.capabilities).toEqual({
+      identify: false,
+      console: false,
+      changeWifi: false,
+      resetDevice: false,
+    })
+    expect(result.current.resetDevice).toBeUndefined()
     expect(result.current.busy).toBe(false)
     expect(fake.close).toHaveBeenCalledTimes(1)
     expect(fake.listenerCount()).toBe(0)
@@ -391,7 +408,40 @@ describe('useImprovSession', () => {
     expect(fake.scan).not.toHaveBeenCalled()
   })
 
-  it('onError 异步错误：记录错误类别（物理断连等非操作绑定错误）', () => {
+  it('refreshScan：取消旧订阅 await 期间传输转为 ERROR，不再重新订阅（避免覆盖 TIMEOUT）', async () => {
+    const { result, current } = setup()
+    const fake = current()
+    fake.scriptConnectSuccess()
+    const cancelGate = deferred<void>()
+    fake.subscribeSSIDs.mockImplementationOnce((onChange) => {
+      fake.ssidSubscribers.add(onChange)
+      return async () => {
+        await cancelGate.promise
+        fake.ssidSubscribers.delete(onChange)
+      }
+    })
+    await act(async () => {
+      result.current.connect()
+    })
+    expect(fake.subscribeSSIDs).toHaveBeenCalledTimes(1)
+    act(() => result.current.refreshScan())
+    expect(result.current.busy).toBe(true)
+    // 旧扫描超时：传输置 ERROR + TIMEOUT，发生在旧订阅取消 await 期间
+    act(() => {
+      fake.emitState('ERROR')
+      fake.emitError('TIMEOUT')
+    })
+    await act(async () => {
+      cancelGate.resolve()
+    })
+    expect(result.current.state).toBe('ERROR')
+    expect(result.current.errorCategory).toBe('TIMEOUT')
+    expect(fake.subscribeSSIDs).toHaveBeenCalledTimes(1)
+    expect(fake.scanSubscriberCount()).toBe(0)
+    expect(result.current.busy).toBe(false)
+  })
+
+  it('onError 异步错误：记录错误类别（物理断连等非绑定错误）', () => {
     const { result, current } = setup()
     act(() => current().emitError('DISCONNECTED'))
     expect(result.current.errorCategory).toBe('DISCONNECTED')
@@ -1156,5 +1206,226 @@ describe('useImprovSession 并发防护与异步失效', () => {
     })
     expect(result.current.lastUrl).toBe('http://device.local')
     expect(result.current.busy).toBe(false)
+  })
+})
+
+describe('useImprovSession BLE/传输能力适配', () => {
+  it('默认 transportKind=serial，并暴露传输 capabilities', () => {
+    const { result, current } = setup()
+    expect(result.current.transportKind).toBe('serial')
+    expect(result.current.capabilities).toEqual(current().capabilities)
+    expect(result.current.hasSession).toBe(false)
+  })
+
+  it('transportKind=ble 透传并暴露 BLE 能力（identify 可用、无控制台/换网）', async () => {
+    const fake = new FakeTransport()
+    fake.capabilities = { identify: true, console: false, changeWifi: false, resetDevice: false }
+    fake.connect.mockImplementation(async () => {
+      fake.emitState('AUTHORIZATION_REQUIRED')
+      return {
+        name: '',
+        firmware: '',
+        version: '',
+        chipFamily: '',
+        osName: null,
+        osVersion: null,
+      }
+    })
+    const { result } = renderHook(() =>
+      useImprovSession({ transportKind: 'ble', createTransport: () => fake }),
+    )
+    expect(result.current.transportKind).toBe('ble')
+    expect(result.current.enterConsole).toBeUndefined()
+    expect(result.current.resetDevice).toBeUndefined()
+
+    await act(async () => {
+      result.current.connect()
+    })
+    expect(result.current.state).toBe('AUTHORIZATION_REQUIRED')
+    expect(result.current.hasSession).toBe(true)
+    expect(result.current.hasFormContext).toBe(false)
+    expect(result.current.capabilities.identify).toBe(true)
+    // 授权态不应订阅扫描，授权后进入 READY 才订阅
+    expect(fake.scanSubscriberCount()).toBe(0)
+
+    await act(async () => {
+      result.current.identify()
+    })
+    expect(fake.identify).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      fake.emitState('READY')
+    })
+    expect(result.current.hasFormContext).toBe(true)
+    expect(fake.scanSubscriberCount()).toBe(1)
+    await act(async () => {
+      fake.emitScan(null)
+    })
+    expect(result.current.scanUnavailable).toBe(true)
+
+    // BLE 配网成功后无控制台；changeWifi 不支持时不臆造迁移
+    await act(async () => {
+      fake.emitState('PROVISIONED')
+    })
+    act(() => result.current.changeWifi())
+    expect(result.current.state).toBe('PROVISIONED')
+  })
+
+  it('无设备信息能力的 BLE 连接成功也置 hasSession；配网失败 ERROR 保留表单语境', async () => {
+    const fake = new FakeTransport()
+    fake.capabilities = { identify: false, console: false, changeWifi: false, resetDevice: false }
+    fake.connect.mockImplementation(async () => {
+      fake.emitState('READY')
+      return {
+        name: '',
+        firmware: '',
+        version: '',
+        chipFamily: '',
+        osName: null,
+        osVersion: null,
+      }
+    })
+    fake.provision.mockImplementation(async () => {
+      fake.emitState('ERROR')
+      throw new DomainProvisioningError('UNABLE_TO_CONNECT')
+    })
+    const { result } = renderHook(() =>
+      useImprovSession({ transportKind: 'ble', createTransport: () => fake }),
+    )
+    await act(async () => {
+      result.current.connect()
+    })
+    expect(result.current.hasSession).toBe(true)
+    expect(result.current.hasFormContext).toBe(true)
+    await act(async () => {
+      result.current.submitCredentials('home', 'wrong')
+    })
+    expect(result.current.state).toBe('ERROR')
+    expect(result.current.errorCategory).toBe('UNABLE_TO_CONNECT')
+    expect(result.current.hasSession).toBe(true)
+    expect(result.current.hasFormContext).toBe(true)
+    act(() => result.current.reset())
+    expect(result.current.hasSession).toBe(false)
+    expect(result.current.hasFormContext).toBe(false)
+  })
+
+  it('identify 失败按错误类别记录并复位 busy；identify 重入被拒', async () => {
+    const fake = new FakeTransport()
+    fake.capabilities = { identify: true, console: false, changeWifi: false, resetDevice: false }
+    fake.connect.mockImplementation(async () => {
+      fake.emitState('AUTHORIZATION_REQUIRED')
+      return {
+        name: '',
+        firmware: '',
+        version: '',
+        chipFamily: '',
+        osName: null,
+        osVersion: null,
+      }
+    })
+    const gate = deferred<void>()
+    fake.identify.mockReturnValue(gate.promise)
+    const { result } = renderHook(() =>
+      useImprovSession({ transportKind: 'ble', createTransport: () => fake }),
+    )
+    await act(async () => {
+      result.current.connect()
+    })
+    act(() => {
+      result.current.identify()
+      result.current.identify()
+    })
+    expect(fake.identify).toHaveBeenCalledTimes(1)
+    expect(result.current.busy).toBe(true)
+    await act(async () => {
+      gate.reject(new DomainProvisioningError('TIMEOUT'))
+    })
+    expect(result.current.errorCategory).toBe('TIMEOUT')
+    expect(result.current.state).toBe('AUTHORIZATION_REQUIRED')
+    expect(result.current.hasFormContext).toBe(false)
+    expect(result.current.busy).toBe(false)
+  })
+
+  it('capabilities 刷新：connect 期间 identify 从 false 变 true，connect 后暴露最新能力', async () => {
+    const fake = new FakeTransport()
+    fake.capabilities = { identify: false, console: false, changeWifi: false, resetDevice: false }
+    fake.connect.mockImplementation(async () => {
+      fake.capabilities = { identify: true, console: false, changeWifi: false, resetDevice: false }
+      fake.emitState('AUTHORIZATION_REQUIRED')
+      return {
+        name: '',
+        firmware: '',
+        version: '',
+        chipFamily: '',
+        osName: null,
+        osVersion: null,
+      }
+    })
+    const { result } = renderHook(() =>
+      useImprovSession({ transportKind: 'ble', createTransport: () => fake }),
+    )
+    expect(result.current.capabilities.identify).toBe(false)
+    await act(async () => {
+      result.current.connect()
+    })
+    expect(result.current.state).toBe('AUTHORIZATION_REQUIRED')
+    expect(result.current.capabilities.identify).toBe(true)
+  })
+
+  it('授权态物理断连（ERROR + DISCONNECTED）：hasFormContext 保持 false，不误入表单语境', async () => {
+    const fake = new FakeTransport()
+    fake.capabilities = { identify: true, console: false, changeWifi: false, resetDevice: false }
+    fake.connect.mockImplementation(async () => {
+      fake.emitState('AUTHORIZATION_REQUIRED')
+      return {
+        name: '',
+        firmware: '',
+        version: '',
+        chipFamily: '',
+        osName: null,
+        osVersion: null,
+      }
+    })
+    const { result } = renderHook(() =>
+      useImprovSession({ transportKind: 'ble', createTransport: () => fake }),
+    )
+    await act(async () => {
+      result.current.connect()
+    })
+    expect(result.current.hasFormContext).toBe(false)
+    act(() => {
+      fake.emitState('ERROR')
+      fake.emitError('DISCONNECTED')
+    })
+    expect(result.current.state).toBe('ERROR')
+    expect(result.current.errorCategory).toBe('DISCONNECTED')
+    expect(result.current.hasFormContext).toBe(false)
+  })
+
+  it('resetDevice 暴露由 capabilities.resetDevice 单一门控：能力为 false 时即使 transport 实现方法也不暴露', () => {
+    const fake = new FakeTransport()
+    // transport 实现了 resetDevice，但 capabilities.resetDevice=false：不暴露
+    fake.capabilities = { identify: false, console: false, changeWifi: false, resetDevice: false }
+    const { result } = renderHook(() =>
+      useImprovSession({ transportKind: 'ble', createTransport: () => fake }),
+    )
+    expect(result.current.enterConsole).toBeUndefined()
+    expect(result.current.resetDevice).toBeUndefined()
+    expect(result.current.capabilities.resetDevice).toBe(false)
+  })
+
+  it('identify 不创建新传输：reset 后调用 identify 不重建会话也不调用旧传输', () => {
+    const { result, fakes, current } = setup()
+    const fake = current()
+    fake.capabilities = { identify: true, console: false, changeWifi: false, resetDevice: false }
+    act(() => result.current.identify())
+    // IDLE 状态不生效、不创建新传输
+    expect(fake.identify).not.toHaveBeenCalled()
+    expect(fakes).toHaveLength(1)
+
+    act(() => result.current.reset())
+    act(() => result.current.identify())
+    expect(fakes).toHaveLength(1)
+    expect(fake.identify).not.toHaveBeenCalled()
   })
 })

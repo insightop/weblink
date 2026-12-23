@@ -20,6 +20,7 @@ import type {
   ImprovState,
   ProvisionResult,
   Ssid,
+  TransportCapabilities,
 } from '../../domain/types'
 import type { ErrorListener, IImprovTransport, StateListener } from '../../domain/transport'
 
@@ -153,6 +154,11 @@ export class SerialTransport implements IImprovTransport {
 
   get state(): ImprovState {
     return this._state
+  }
+
+  /** Web Serial 能力：无 Identify；支持串口控制台、会话内换网与真实硬件复位 */
+  get capabilities(): TransportCapabilities {
+    return { identify: false, console: true, changeWifi: true, resetDevice: true }
   }
 
   onStateChange(listener: StateListener): () => void {

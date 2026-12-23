@@ -11,12 +11,22 @@ export const messages = {
     'page.title': 'Improv Wi-Fi Setup',
     'page.description': 'Connect your device to a Wi-Fi network using Improv',
     // 能力检测提示
-    unsupported_browser: 'Web Serial is not supported in this browser. Please use Chrome or Edge.',
+    unsupported_browser:
+      'Web Serial and Web Bluetooth are not supported in this browser. Please use Chrome or Edge.',
     insecure_context:
-      'Serial ports require a secure context. Open this page over HTTPS or localhost.',
+      'Serial and Bluetooth require a secure context. Open this page over HTTPS or localhost.',
     // 流程文案
     connect_button: 'Connect Device',
     connecting: 'Connecting…',
+    // 连接方式选择
+    transport_label: 'Connection method',
+    transport_serial: 'Serial',
+    transport_bluetooth: 'Bluetooth',
+    // 设备授权
+    auth_title: 'Authorize Device',
+    auth_description:
+      'Complete the authorization on your device (for example, press its button). Waiting for authorization…',
+    identify_button: 'Identify Device',
     'device_info.name': 'Device Name',
     'device_info.firmware': 'Firmware',
     'device_info.version': 'Version',
@@ -59,6 +69,7 @@ export const messages = {
     'error.NOT_IMPROV_DEVICE': 'This device is not an Improv device.',
     'error.DEVICE_WIFI_DISABLED': 'The device Wi-Fi is disabled. Enable it and try again.',
     'error.UNABLE_TO_CONNECT': 'Unable to connect to this Wi-Fi network.',
+    'error.NOT_AUTHORIZED': 'The device is not authorized. Complete authorization and try again.',
     'error.UNKNOWN_COMMAND': 'The device does not support this action.',
     'error.TIMEOUT': 'The operation timed out. Please retry.',
     'error.BAD_HOSTNAME': 'The hostname was rejected by the device.',
@@ -71,11 +82,20 @@ export const messages = {
     'page.title': 'Improv Wi-Fi 配网',
     'page.description': '通过 Improv 让设备接入 Wi-Fi 网络',
     // 能力检测提示
-    unsupported_browser: '当前浏览器不支持 Web Serial，请使用 Chrome 或 Edge 打开此页面',
-    insecure_context: '串口功能需要安全上下文，请通过 HTTPS 或 localhost 访问此页面',
+    unsupported_browser:
+      '当前浏览器不支持 Web Serial 或 Web Bluetooth，请使用 Chrome 或 Edge 打开此页面',
+    insecure_context: '串口和蓝牙功能需要安全上下文，请通过 HTTPS 或 localhost 访问此页面',
     // 流程文案
     connect_button: '连接设备',
     connecting: '连接中…',
+    // 连接方式选择
+    transport_label: '连接方式',
+    transport_serial: '串口',
+    transport_bluetooth: '蓝牙',
+    // 设备授权
+    auth_title: '设备等待授权',
+    auth_description: '请在设备上完成授权（例如按下设备按键），等待设备授权…',
+    identify_button: '识别设备',
     'device_info.name': '设备名称',
     'device_info.firmware': '固件版本',
     'device_info.version': '版本',
@@ -117,6 +137,7 @@ export const messages = {
     'error.NOT_IMPROV_DEVICE': '该设备不是 Improv 设备',
     'error.DEVICE_WIFI_DISABLED': '设备 Wi-Fi 已被禁用，请启用后重试',
     'error.UNABLE_TO_CONNECT': '无法连接该 Wi-Fi 网络',
+    'error.NOT_AUTHORIZED': '设备尚未授权，请完成授权后重试',
     'error.UNKNOWN_COMMAND': '设备不支持该操作',
     'error.TIMEOUT': '操作超时，请重试',
     'error.BAD_HOSTNAME': '主机名不被设备接受',

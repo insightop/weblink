@@ -42,8 +42,8 @@ export interface ConsolePort {
 
 /**
  * 统一配网会话状态（传输无关，spec「传输无关的配网会话」）。
- * AUTHORIZATION_REQUIRED 为 BLE 传输预留：Web Serial 协议没有授权流程，
- * 不会产生该状态；未来 BLE 传输需设备授权时由对应实现驱动进入此状态。
+ * AUTHORIZATION_REQUIRED 由 BLE 传输驱动：BLE 设备需要物理授权时进入该状态，
+ * 授权完成后经状态事件进入 READY；Web Serial 协议没有授权流程，不会产生该状态。
  */
 export type ImprovState =
   | 'IDLE'
@@ -53,3 +53,20 @@ export type ImprovState =
   | 'PROVISIONING'
   | 'PROVISIONED'
   | 'ERROR'
+
+/** 支持的配网传输类型 */
+export type TransportKind = 'serial' | 'ble'
+
+/**
+ * 传输能力标志：UI 据此按传输类型/设备能力条件渲染。
+ * - identify：设备是否支持 Identify（BLE capability bit0）；
+ * - console：传输是否支持串口日志控制台（仅 Web Serial）；
+ * - changeWifi：配网成功后是否能在当前会话内更换 Wi-Fi（BLE 成功后服务停止并断开，不支持）；
+ * - resetDevice：是否支持真实硬件复位（Web Serial 支持 DTR/RTS 复位，BLE 不支持）。
+ */
+export interface TransportCapabilities {
+  readonly identify: boolean
+  readonly console: boolean
+  readonly changeWifi: boolean
+  readonly resetDevice: boolean
+}

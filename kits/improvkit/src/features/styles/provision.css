@@ -72,6 +72,32 @@
   justify-content: center;
 }
 
+/* ── 连接方式选择 ── */
+
+.improv-transport {
+  margin: 0 0 1rem;
+}
+
+.improv-transport__label {
+  display: block;
+  margin-bottom: 0.35rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--improv-fg-muted);
+}
+
+.improv-transport__options {
+  display: flex;
+  gap: 0.5rem;
+}
+
+/* 优先级高于 .improv-button--ghost（定义在后），确保选中态视觉可区分 */
+.improv-button.improv-transport__option--active {
+  border-color: var(--improv-accent);
+  background: var(--improv-surface-selected);
+  color: var(--improv-accent);
+}
+
 /* ── 按钮 ── */
 
 .improv-button {

@@ -719,6 +719,9 @@ importers:
 
   kits/improvkit:
     dependencies:
+      '@improv-wifi/ble-sdk':
+        specifier: ^2.0.0
+        version: 2.0.0
       '@weblink/tokens':
         specifier: workspace:*
         version: link:../../packages/tokens
@@ -756,6 +759,9 @@ importers:
       '@types/w3c-web-serial':
         specifier: ^1.0.8
         version: 1.0.8
+      '@types/web-bluetooth':
+        specifier: ^0.0.21
+        version: 0.0.21
       '@vitejs/plugin-react-swc':
         specifier: ^4.3.1
         version: 4.3.1(@swc/helpers@0.5.21)(vite@8.0.16(@types/node@24.12.2)(esbuild@0.28.1)(jiti@2.6.1)(terser@5.48.0)(tsx@4.22.4))
@@ -3104,6 +3110,9 @@ packages:
     cpu: [x64]
     os: [win32]
 
+  '@improv-wifi/ble-sdk@2.0.0':
+    resolution: {integrity: sha512-Nn3PJmwJK5qQCNxjspqC3lOtFUKz13Qt1Er1mntfLvt4vrs2HrFrNXdA1BttpikB0+NOyAyy1AZM6mVFn6O5zQ==}
+
   '@insightop/libopenblt@0.2.2':
     resolution: {integrity: sha512-l8BNIczMA+s1ApDu5P4knXm/sK9luPCkXztNEr4rLUo0nAEBEUq19ZwTLBLsCJI06LGlzQ6EBWH4i94ociN4gQ==}
 
@@ -4614,6 +4623,9 @@ packages:
 
   '@types/w3c-web-usb@1.0.14':
     resolution: {integrity: sha512-Qu3Nn6JFuF4+sHKYl+IcX9vYiI40ogleXzFFSxoE1W94rG98o/kXs8uJ0QSfFzuwBCZWlGfUGpPkgwuuX4PchA==}
+
+  '@types/web-bluetooth@0.0.21':
+    resolution: {integrity: sha512-oIQLCGWtcFZy2JW77j9k8nHzAOpqMHLQejDA48XXMWH6tjCQHz5RCFz1bzsmROyL6PUm+LLnUiI4BCn221inxA==}
 
   '@types/whatwg-mimetype@3.0.2':
     resolution: {integrity: sha512-c2AKvDT8ToxLIOUlN51gTiHXflsfIFisS4pO7pDPoKouJCESkhZnEy623gwP9laCy5lnLDAw1vAzu2vM2YLOrA==}
@@ -9997,6 +10009,12 @@ snapshots:
   '@img/sharp-win32-x64@0.34.5':
     optional: true
 
+  '@improv-wifi/ble-sdk@2.0.0':
+    dependencies:
+      '@material/web': 2.5.0
+      lit: 3.3.3
+      tslib: 2.8.1
+
   '@insightop/libopenblt@0.2.2':
     dependencies:
       '@noble/ciphers': 2.4.0
@@ -11347,6 +11365,8 @@ snapshots:
   '@types/w3c-web-serial@1.0.8': {}
 
   '@types/w3c-web-usb@1.0.14': {}
+
+  '@types/web-bluetooth@0.0.21': {}
 
   '@types/whatwg-mimetype@3.0.2': {}
 

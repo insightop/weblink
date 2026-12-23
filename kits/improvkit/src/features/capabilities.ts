@@ -8,7 +8,12 @@ export function isWebSerialSupported(): boolean {
   return typeof navigator !== 'undefined' && 'serial' in navigator
 }
 
-/** 是否处于安全上下文：串口 API 仅在 HTTPS / localhost 下开放 */
+/** Web Bluetooth 是否可用：以 navigator.bluetooth 是否存在判定（Chrome/Edge 系支持） */
+export function isWebBluetoothSupported(): boolean {
+  return typeof navigator !== 'undefined' && 'bluetooth' in navigator
+}
+
+/** 是否处于安全上下文：串口 / 蓝牙 API 仅在 HTTPS / localhost 下开放 */
 export function isSecureContext(): boolean {
   return typeof window !== 'undefined' && window.isSecureContext === true
 }

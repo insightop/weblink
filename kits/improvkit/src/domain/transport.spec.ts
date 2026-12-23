@@ -1,6 +1,13 @@
 import { describe, expectTypeOf, it } from 'vitest'
 import type { DomainErrorCategory } from './errors'
-import type { ConsolePort, DeviceInfo, ImprovState, ProvisionResult, Ssid } from './types'
+import type {
+  ConsolePort,
+  DeviceInfo,
+  ImprovState,
+  ProvisionResult,
+  Ssid,
+  TransportCapabilities,
+} from './types'
 import type { ErrorListener, IImprovTransport, StateListener } from './transport'
 
 /**
@@ -12,14 +19,16 @@ describe('IImprovTransport interface contract', () => {
   it('keeps the full interface shape with exact method signatures', () => {
     expectTypeOf<IImprovTransport>().toEqualTypeOf<{
       readonly state: ImprovState
+      readonly capabilities: TransportCapabilities
       onStateChange(listener: StateListener): () => void
       onError(listener: ErrorListener): () => void
       connect(): Promise<DeviceInfo>
       scan(): Promise<Ssid[] | null>
       subscribeSSIDs(onChange: (ssids: Ssid[] | null) => void): () => Promise<void>
       provision(ssid: string, password: string): Promise<ProvisionResult>
-      enterConsole(): Promise<ConsolePort>
-      exitConsole(): Promise<void>
+      identify?(): Promise<void>
+      enterConsole?(): Promise<ConsolePort>
+      exitConsole?(): Promise<void>
       resetDevice?(): Promise<void>
       close(): Promise<void>
     }>()
@@ -37,13 +46,27 @@ describe('IImprovTransport interface contract', () => {
     expectTypeOf<ErrorListener>().toEqualTypeOf<(category: DomainErrorCategory) => void>()
   })
 
-  it('keeps console-mode method signatures', () => {
-    expectTypeOf<IImprovTransport['enterConsole']>().toEqualTypeOf<() => Promise<ConsolePort>>()
-    expectTypeOf<IImprovTransport['exitConsole']>().toEqualTypeOf<() => Promise<void>>()
+  it('keeps optional transport-specific method signatures', () => {
+    expectTypeOf<IImprovTransport['identify']>().toEqualTypeOf<(() => Promise<void>) | undefined>()
+    expectTypeOf<IImprovTransport['enterConsole']>().toEqualTypeOf<
+      (() => Promise<ConsolePort>) | undefined
+    >()
+    expectTypeOf<IImprovTransport['exitConsole']>().toEqualTypeOf<
+      (() => Promise<void>) | undefined
+    >()
     // resetDevice 为可选成员（消费方可能未实现），签名固定为无参 Promise<void>
     expectTypeOf<IImprovTransport['resetDevice']>().toEqualTypeOf<
       (() => Promise<void>) | undefined
     >()
+  })
+
+  it('keeps TransportCapabilities shape', () => {
+    expectTypeOf<TransportCapabilities>().toEqualTypeOf<{
+      readonly identify: boolean
+      readonly console: boolean
+      readonly changeWifi: boolean
+      readonly resetDevice: boolean
+    }>()
   })
 
   it('keeps ConsolePort as a clean structural port abstraction', () => {
